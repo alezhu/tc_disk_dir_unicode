@@ -1,0 +1,32 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Build and test
+        shell: pwsh
+        run: ./build.ps1 -Configuration Release
+
+      - name: Upload plugins
+        uses: actions/upload-artifact@v4
+        with:
+          name: diskdir-wcx
+          path: |
+            dist/diskdir.wcx
+            dist/diskdir.wcx64
+          if-no-files-found: error

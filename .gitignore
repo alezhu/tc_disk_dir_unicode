@@ -1,0 +1,17 @@
+build/
+dist/
+out/
+.vs/
+.vscode/
+*.user
+*.suo
+*.VC.db
+*.VC.opendb
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.wcx
+*.wcx64
+CMakeUserPresets.json
