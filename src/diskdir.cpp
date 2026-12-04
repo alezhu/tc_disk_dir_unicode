@@ -183,79 +183,96 @@ int PackArchive(const std::wstring& packed_file, const std::wstring& source_path
     }
 
     if (result == 0 && add_list != nullptr) {
-        const wchar_t* item = add_list;
-        while (*item != L'\0') {
-            const std::wstring name(item);
-            item += name.size() + 1;
-            if (name.empty()) {
-                continue;
-            }
+        // Total Commander emits a directory directly followed by its contents.
+        // The reader resolves a bare name (one without a backslash) relative to
+        // the last directory line, so a root-level file listed after a
+        // directory would end up in the wrong place.  Root-level files are
+        // therefore written in a first pass, before any directory line.
+        for (int pass = 0; pass < 2 && result == 0; ++pass) {
+            const wchar_t* item = add_list;
+            while (*item != L'\0') {
+                const std::wstring name(item);
+                item += name.size() + 1;
+                if (name.empty()) {
+                    continue;
+                }
 
-            const std::wstring full =
-                source_root.empty() ? diskdir::NormalizeSlashes(name)
-                                    : diskdir::JoinPath(source_root, diskdir::NormalizeSlashes(name));
+                const std::wstring full =
+                    source_root.empty()
+                        ? diskdir::NormalizeSlashes(name)
+                        : diskdir::JoinPath(source_root, diskdir::NormalizeSlashes(name));
 
-            WIN32_FILE_ATTRIBUTE_DATA data{};
-            if (!GetFileAttributesExW(diskdir::ToExtendedPath(full).c_str(),
-                                      GetFileExInfoStandard, &data)) {
-                continue;  // Same as the original plugin: skip inaccessible items.
-            }
+                WIN32_FILE_ATTRIBUTE_DATA data{};
+                if (!GetFileAttributesExW(diskdir::ToExtendedPath(full).c_str(),
+                                          GetFileExInfoStandard, &data)) {
+                    continue;  // Same as the original plugin: skip inaccessible items.
+                }
 
-            const bool is_directory = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+                const bool is_directory =
+                    (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 
-            std::wstring relative;
-            if (!source_root.empty()) {
-                if (StartsWithNoCase(full, source_root)) {
-                    relative = full.substr(source_root.size());
+                std::wstring relative;
+                if (!source_root.empty()) {
+                    if (StartsWithNoCase(full, source_root)) {
+                        relative = full.substr(source_root.size());
+                    } else {
+                        // Outside of SrcPath: keep the absolute path so that
+                        // extraction still resolves to the real file.
+                        relative = full;
+                    }
                 } else {
-                    // Outside of SrcPath: keep the absolute path so that
-                    // extraction still resolves to the real file.
                     relative = full;
                 }
-            } else {
-                relative = full;
-            }
 
-            std::wstring stored;
-            if (is_directory) {
-                stored = diskdir::EnsureTrailingSlash(relative);
-            } else {
-                // Store the path relative to the source directory.  This is
-                // compatible with the original format (a name containing a
-                // backslash is resolved as-is) and does not depend on
-                // directory entries being present in AddList.
-                stored = relative;
-            }
+                const bool root_level_file =
+                    !is_directory && relative.find(L'\\') == std::wstring::npos;
 
-            if (stored.empty()) {
-                continue;
-            }
+                if ((pass == 0) != root_level_file) {
+                    continue;
+                }
 
-            const std::uint64_t size =
-                is_directory
-                    ? 0
-                    : (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+                std::wstring stored;
+                if (is_directory) {
+                    stored = diskdir::EnsureTrailingSlash(relative);
+                } else {
+                    // Store the path relative to the source directory.  This is
+                    // compatible with the original format (a name containing a
+                    // backslash is resolved as-is) and does not depend on
+                    // directory entries being present in AddList.
+                    stored = relative;
+                }
 
-            SYSTEMTIME local_time{};
-            FILETIME local_file_time{};
-            if (FileTimeToLocalFileTime(&data.ftLastWriteTime, &local_file_time) &&
-                FileTimeToSystemTime(&local_file_time, &local_time)) {
-                // Valid time; format it below.
-            } else {
-                GetLocalTime(&local_time);
-            }
+                if (stored.empty()) {
+                    continue;
+                }
 
-            const std::wstring line = stored + L"\t" + std::to_wstring(size) + L"\t" +
-                                      FormatFatDate(local_time) + L"\t" +
-                                      FormatFatTime(local_time);
-            if (!writer.WriteLine(line)) {
-                result = E_EWRITE;
-                break;
-            }
+                const std::uint64_t size =
+                    is_directory
+                        ? 0
+                        : (static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) |
+                              data.nFileSizeLow;
 
-            if (progress && !progress(stored, size)) {
-                result = E_EABORTED;
-                break;
+                SYSTEMTIME local_time{};
+                FILETIME local_file_time{};
+                if (FileTimeToLocalFileTime(&data.ftLastWriteTime, &local_file_time) &&
+                    FileTimeToSystemTime(&local_file_time, &local_time)) {
+                    // Valid time; format it below.
+                } else {
+                    GetLocalTime(&local_time);
+                }
+
+                const std::wstring line = stored + L"\t" + std::to_wstring(size) + L"\t" +
+                                          FormatFatDate(local_time) + L"\t" +
+                                          FormatFatTime(local_time);
+                if (!writer.WriteLine(line)) {
+                    result = E_EWRITE;
+                    break;
+                }
+
+                if (progress && !progress(stored, size)) {
+                    result = E_EABORTED;
+                    break;
+                }
             }
         }
     }

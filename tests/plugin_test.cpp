@@ -497,6 +497,69 @@ void TestEncodings(const Plugin& plugin, const std::wstring& root) {
     }
 }
 
+void TestPackOrdering(const Plugin& plugin, const std::wstring& root) {
+    // Total Commander passes a directory before its contents; a root-level
+    // file after that block must still be listed and extracted at the root.
+    const std::wstring source_dir = Join(root, L"order");
+    const std::wstring sub_dir = Join(source_dir, L"a_sub");
+    CHECK(MakeDirs(sub_dir));
+    CHECK(WriteBytes(Join(sub_dir, L"inner.txt"), std::string("inner")));
+    CHECK(WriteBytes(Join(source_dir, L"zzz.txt"), std::string("root")));
+
+    const std::wstring archive_path = Join(root, L"order.txt");
+    std::vector<wchar_t> packed = WideBuffer(archive_path);
+    std::vector<wchar_t> source_root = WideBuffer(source_dir + L"\\");
+    std::vector<wchar_t> add_list;
+    const wchar_t* items[] = {L"a_sub\\", L"a_sub\\inner.txt", L"zzz.txt"};
+    for (const wchar_t* item : items) {
+        add_list.insert(add_list.end(), item, item + wcslen(item));
+        add_list.push_back(L'\0');
+    }
+    add_list.push_back(L'\0');
+
+    CHECK(plugin.PackFilesW(packed.data(), nullptr, source_root.data(), add_list.data(), 0) == 0);
+
+    tOpenArchiveDataW data{};
+    data.ArcName = packed.data();
+    data.OpenMode = PK_OM_LIST;
+    HANDLE handle = plugin.OpenArchiveW(&data);
+    CHECK(handle != nullptr);
+    if (handle == nullptr) {
+        return;
+    }
+
+    // Root files are stored first, before any directory line.
+    const wchar_t* expected[] = {L"zzz.txt", L"a_sub\\", L"a_sub\\inner.txt"};
+    const std::uint64_t sizes[] = {4, 0, 5};
+    for (std::size_t index = 0; index < std::size(expected); ++index) {
+        tHeaderDataExW header{};
+        CHECK(plugin.ReadHeaderExW(handle, &header) == 0);
+        CheckWideEqual(header.FileName, expected[index], __LINE__);
+        CHECK(HeaderSize(header) == sizes[index]);
+    }
+    CHECK(plugin.ReadHeaderExW(handle, nullptr) == E_BAD_DATA);
+    tHeaderDataExW extra{};
+    CHECK(plugin.ReadHeaderExW(handle, &extra) == E_END_ARCHIVE);
+
+    const std::wstring output_dir = Join(root, L"orderout");
+    CHECK(MakeDirs(output_dir));
+    std::vector<wchar_t> dest_root = WideBuffer(output_dir + L"\\");
+    CHECK(plugin.CloseArchive(handle) == 0);
+
+    data.OpenMode = PK_OM_EXTRACT;
+    handle = plugin.OpenArchiveW(&data);
+    CHECK(handle != nullptr);
+    if (handle != nullptr) {
+        tHeaderDataExW header{};
+        CHECK(plugin.ReadHeaderExW(handle, &header) == 0);
+        CheckWideEqual(header.FileName, L"zzz.txt", __LINE__);
+        CHECK(plugin.ProcessFileW(handle, PK_EXTRACT, dest_root.data(), header.FileName) == 0);
+        CHECK(plugin.CloseArchive(handle) == 0);
+    }
+    CHECK(ReadBytes(Join(output_dir, L"zzz.txt")) ==
+          std::vector<std::uint8_t>({'r', 'o', 'o', 't'}));
+}
+
 void TestLongPaths(const Plugin& plugin, const std::wstring& root) {
     std::wstring long_dir = Join(root, L"long");
     for (int i = 0; i < 14; ++i) {
@@ -608,6 +671,7 @@ int wmain(int argc, wchar_t* argv[]) {
     TestMissingArchive(plugin, root);
     TestLegacyAnsiList(plugin, root);
     TestEncodings(plugin, root);
+    TestPackOrdering(plugin, root);
     TestLongPaths(plugin, root);
 
     std::error_code error;
