@@ -1,5 +1,7 @@
 # DiskDir Unicode — WCX-плагин для Total Commander
 
+[![build](https://github.com/alezhu/tc_disk_dir_unicode/actions/workflows/build.yml/badge.svg)](https://github.com/alezhu/tc_disk_dir_unicode/actions/workflows/build.yml)
+
 Плагин-упаковщик (WCX) для [Total Commander](https://www.ghisler.com/): создаёт
 текстовый каталог файлов и папок, не сохраняя их содержимое. При «распаковке»
 файлы копируются из исходных мест, поэтому каталог можно использовать для
