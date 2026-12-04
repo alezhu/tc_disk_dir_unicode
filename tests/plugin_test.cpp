@@ -534,10 +534,14 @@ void TestLongPaths(const Plugin& plugin, const std::wstring& root) {
     CHECK(HeaderSize(header) == payload.size());
 
     const std::wstring output_dir = Join(root, L"longout");
-    CHECK(MakeDirs(output_dir));
-    std::vector<wchar_t> dest_root = WideBuffer(output_dir + L"\\");
+    std::wstring deep_output = output_dir;
+    for (int i = 0; i < 10; ++i) {
+        deep_output += L"\\0123456789abcdefghij";
+    }
+    CHECK(MakeDirs(deep_output));
+    std::vector<wchar_t> dest_root = WideBuffer(deep_output + L"\\");
     CHECK(plugin.ProcessFileW(handle, PK_EXTRACT, dest_root.data(), header.FileName) == 0);
-    CHECK(ReadBytes(Join(output_dir, L"файл.txt")) == payload);
+    CHECK(ReadBytes(Join(deep_output, L"файл.txt")) == payload);
 
     CHECK(plugin.CloseArchive(handle) == 0);
 }

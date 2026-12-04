@@ -219,10 +219,11 @@ int PackArchive(const std::wstring& packed_file, const std::wstring& source_path
             std::wstring stored;
             if (is_directory) {
                 stored = diskdir::EnsureTrailingSlash(relative);
-            } else if (!source_root.empty() && !diskdir::IsAbsolutePath(relative)) {
-                // Search-result mode: store only the file name, like DiskDir.
-                stored = diskdir::FileNamePart(relative);
             } else {
+                // Store the path relative to the source directory.  This is
+                // compatible with the original format (a name containing a
+                // backslash is resolved as-is) and does not depend on
+                // directory entries being present in AddList.
                 stored = relative;
             }
 
